@@ -1,0 +1,64 @@
+{
+  "name": "@adamblansett/drift-sync-conflict-bench",
+  "version": "0.1.0",
+  "description": "Zero-dependency deterministic offline-first sync fault injector and conflict-resolution benchmark (LWW, HLC, field-level merge, vector clocks) with CLI.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Adam Blansett",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/adamblansett/drift-sync-conflict-bench.git"
+  },
+  "homepage": "https://github.com/adamblansett/drift-sync-conflict-bench#readme",
+  "bugs": {
+    "url": "https://github.com/adamblansett/drift-sync-conflict-bench/issues"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "sideEffects": false,
+  "bin": {
+    "drift-conflict-bench": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src tests",
+    "test": "vitest run",
+    "prepublishOnly": "npm run lint && npm run typecheck && npm run build && npm test"
+  },
+  "keywords": [
+    "offline-first",
+    "sync",
+    "conflict-resolution",
+    "benchmark",
+    "fault-injection",
+    "hlc",
+    "vector-clock",
+    "lww",
+    "crdt",
+    "cli",
+    "typescript"
+  ],
+  "dependencies": {},
+  "devDependencies": {
+    "@eslint/js": "^9.24.0",
+    "@types/node": "^22.14.0",
+    "eslint": "^9.24.0",
+    "tsup": "^8.4.0",
+    "typescript": "^5.8.2",
+    "typescript-eslint": "^8.29.0",
+    "vitest": "^3.1.1"
+  }
+}
