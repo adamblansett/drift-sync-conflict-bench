@@ -88,6 +88,26 @@ export interface SimulationReport {
   finalReplicaStates: Record<string, Record<string, RecordState>>;
 }
 
+/**
+ * Per-seed summary included inside a `SeedSweepReport` (excludes large replica state snapshots).
+ */
+export type SeedSweepRunSummary = Omit<SimulationReport, 'finalReplicaStates'>;
+
+/**
+ * Aggregate Monte Carlo sweep statistics across consecutive seeds `startSeed..endSeed`.
+ */
+export interface SeedSweepReport {
+  startSeed: number;
+  endSeed: number;
+  runs: number;
+  strategy: ConflictStrategy;
+  meanLostUpdates: number;
+  maxLostUpdates: number;
+  meanConflicts: number;
+  convergenceRate: number;
+  runSummaries: SeedSweepRunSummary[];
+}
+
 interface NormalizedConfig {
   seed: number;
   clientCount: number;
@@ -1191,6 +1211,57 @@ export function compareStrategies(
   return ALL_STRATEGIES.map((strategy) => executeTrace(trace, strategy));
 }
 
+/**
+ * Runs a deterministic multi-seed Monte Carlo sweep across `seed..seed+runs-1`
+ * and reports aggregate lost updates, conflicts, convergence rate, and per-run summaries.
+ */
+export function runSeedSweep(
+  baseConfig: SimulationConfig = {},
+  runs = 10,
+): SeedSweepReport {
+  if (!Number.isInteger(runs) || runs < 1) {
+    throw new RangeError(`runs must be an integer >= 1, received ${String(runs)}`);
+  }
+
+  const normalized = normalizeConfig(baseConfig);
+  const startSeed = normalized.seed;
+  const runSummaries: SeedSweepRunSummary[] = [];
+
+  let totalLostUpdates = 0;
+  let maxLostUpdates = 0;
+  let totalConflicts = 0;
+  let convergedRuns = 0;
+
+  for (let i = 0; i < runs; i++) {
+    const seed = startSeed + i;
+    const report = runConflictBenchmark({ ...normalized, seed });
+    const { finalReplicaStates: _ignoredStates, ...summary } = report;
+    void _ignoredStates;
+    runSummaries.push(summary);
+
+    totalLostUpdates += summary.lostUpdates;
+    if (summary.lostUpdates > maxLostUpdates) {
+      maxLostUpdates = summary.lostUpdates;
+    }
+    totalConflicts += summary.conflictsDetected;
+    if (summary.replicasConverged) {
+      convergedRuns += 1;
+    }
+  }
+
+  return {
+    startSeed,
+    endSeed: startSeed + runs - 1,
+    runs,
+    strategy: normalized.strategy,
+    meanLostUpdates: totalLostUpdates / runs,
+    maxLostUpdates,
+    meanConflicts: totalConflicts / runs,
+    convergenceRate: convergedRuns / runs,
+    runSummaries,
+  };
+}
+
 function formatSingleMarkdown(report: SimulationReport): string {
   const clientIds = Object.keys(report.finalReplicaStates);
   const lines: string[] = [
@@ -1273,4 +1344,77 @@ export function formatSimulationJson(
   report: SimulationReport | readonly SimulationReport[],
 ): string {
   return JSON.stringify(report, null, 2);
+}
+
+function formatSingleSweepMarkdown(sweep: SeedSweepReport): string {
+  const lines: string[] = [
+    '# Drift Sync Conflict Benchmark — Monte Carlo Sweep',
+    '',
+    `- **Seeds:** \`${sweep.startSeed}..${sweep.endSeed}\` (${sweep.runs} runs)`,
+    `- **Strategy:** \`${sweep.strategy}\``,
+    `- **Mean Lost Updates:** ${sweep.meanLostUpdates.toFixed(2)}`,
+    `- **Max Lost Updates:** ${sweep.maxLostUpdates}`,
+    `- **Mean Conflicts Detected:** ${sweep.meanConflicts.toFixed(2)}`,
+    `- **Convergence Rate:** ${(sweep.convergenceRate * 100).toFixed(1)}% (${sweep.convergenceRate.toFixed(2)})`,
+    '',
+    '| Seed | Total Ops | Delivered | Dropped | Duplicates | Conflicts | Lost Updates | Converged |',
+    '| ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |',
+  ];
+
+  for (const run of sweep.runSummaries) {
+    lines.push(
+      `| \`${run.seed}\` | ${run.totalOps} | ${run.deliveredOps} | ${run.droppedOps} | ${run.duplicateDeliveries} | ${run.conflictsDetected} | ${run.lostUpdates} | ${run.replicasConverged ? 'Yes' : 'No'} |`,
+    );
+  }
+
+  return lines.join('\n');
+}
+
+function formatMultiSweepMarkdown(sweeps: readonly SeedSweepReport[]): string {
+  if (sweeps.length === 0) {
+    return '# Drift Sync Conflict Benchmark — Monte Carlo Sweep Comparison\n\nNo sweep results.';
+  }
+
+  const first = sweeps[0];
+  if (!first) {
+    return '# Drift Sync Conflict Benchmark — Monte Carlo Sweep Comparison\n\nNo sweep results.';
+  }
+
+  const lines: string[] = [
+    '# Drift Sync Conflict Benchmark — Monte Carlo Sweep Comparison',
+    '',
+    `- **Seeds:** \`${first.startSeed}..${first.endSeed}\` (${first.runs} runs)`,
+    '',
+    '| Strategy | Mean Lost Updates | Max Lost Updates | Mean Conflicts | Convergence Rate |',
+    '| --- | ---: | ---: | ---: | ---: |',
+  ];
+
+  for (const sweep of sweeps) {
+    lines.push(
+      `| \`${sweep.strategy}\` | ${sweep.meanLostUpdates.toFixed(2)} | ${sweep.maxLostUpdates} | ${sweep.meanConflicts.toFixed(2)} | ${(sweep.convergenceRate * 100).toFixed(1)}% |`,
+    );
+  }
+
+  return lines.join('\n');
+}
+
+/**
+ * Formats a single `SeedSweepReport` or a strategy-comparison sweep array as Markdown.
+ */
+export function formatSweepMarkdown(
+  sweep: SeedSweepReport | readonly SeedSweepReport[],
+): string {
+  if (Array.isArray(sweep)) {
+    return formatMultiSweepMarkdown(sweep);
+  }
+  return formatSingleSweepMarkdown(sweep as SeedSweepReport);
+}
+
+/**
+ * Formats a single `SeedSweepReport` or a strategy-comparison sweep array as pretty-printed JSON.
+ */
+export function formatSweepJson(
+  sweep: SeedSweepReport | readonly SeedSweepReport[],
+): string {
+  return JSON.stringify(sweep, null, 2);
 }

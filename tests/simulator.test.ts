@@ -4,7 +4,10 @@ import {
   compareStrategies,
   formatSimulationJson,
   formatSimulationMarkdown,
+  formatSweepJson,
+  formatSweepMarkdown,
   runConflictBenchmark,
+  runSeedSweep,
 } from '../src/index.js';
 
 describe('runConflictBenchmark', () => {
@@ -224,5 +227,100 @@ describe('compareStrategies & formatters', () => {
 
     expect(JSON.parse(formatSimulationJson(single))).toEqual(single);
     expect(JSON.parse(formatSimulationJson(comparison))).toEqual(comparison);
+  });
+});
+
+describe('runSeedSweep & sweep formatters', () => {
+  it('is strictly deterministic for identical sweep config and run count', () => {
+    const first = runSeedSweep(
+      { seed: 10, clientCount: 4, opCount: 60, strategy: 'field-level-merge' },
+      5,
+    );
+    const second = runSeedSweep(
+      { seed: 10, clientCount: 4, opCount: 60, strategy: 'field-level-merge' },
+      5,
+    );
+
+    expect(first).toEqual(second);
+  });
+
+  it('runs seeds seed..seed+runs-1 and computes exact aggregate statistics', () => {
+    const sweep = runSeedSweep(
+      {
+        seed: 100,
+        clientCount: 4,
+        opCount: 60,
+        strategy: 'last-write-wins',
+        maxClockSkewMs: 6000,
+        dropRate: 0.15,
+      },
+      6,
+    );
+
+    expect(sweep.startSeed).toBe(100);
+    expect(sweep.endSeed).toBe(105);
+    expect(sweep.runs).toBe(6);
+    expect(sweep.strategy).toBe('last-write-wins');
+    expect(sweep.runSummaries.map((r) => r.seed)).toEqual([100, 101, 102, 103, 104, 105]);
+
+    const expectedTotalLost = sweep.runSummaries.reduce((acc, r) => acc + r.lostUpdates, 0);
+    const expectedMaxLost = Math.max(...sweep.runSummaries.map((r) => r.lostUpdates));
+    const expectedTotalConflicts = sweep.runSummaries.reduce(
+      (acc, r) => acc + r.conflictsDetected,
+      0,
+    );
+    const expectedConverged = sweep.runSummaries.filter((r) => r.replicasConverged).length;
+
+    expect(sweep.meanLostUpdates).toBeCloseTo(expectedTotalLost / 6, 10);
+    expect(sweep.maxLostUpdates).toBe(expectedMaxLost);
+    expect(sweep.meanConflicts).toBeCloseTo(expectedTotalConflicts / 6, 10);
+    expect(sweep.convergenceRate).toBeCloseTo(expectedConverged / 6, 10);
+    expect(sweep.convergenceRate).toBeGreaterThanOrEqual(0);
+    expect(sweep.convergenceRate).toBeLessThanOrEqual(1);
+  });
+
+  it('tracks fractional or zero convergenceRate accurately under vector-clock-detect', () => {
+    const sweep = runSeedSweep(
+      {
+        seed: 42,
+        clientCount: 4,
+        opCount: 60,
+        strategy: 'vector-clock-detect',
+        partitionRate: 0.5,
+      },
+      4,
+    );
+
+    expect(sweep.meanLostUpdates).toBe(0);
+    expect(sweep.maxLostUpdates).toBe(0);
+    expect(sweep.meanConflicts).toBeGreaterThan(0);
+    expect(sweep.convergenceRate).toBe(0);
+  });
+
+  it('validates invalid run counts with RangeError', () => {
+    expect(() => runSeedSweep({ seed: 42 }, 0)).toThrow(RangeError);
+    expect(() => runSeedSweep({ seed: 42 }, -2)).toThrow(RangeError);
+    expect(() => runSeedSweep({ seed: 42 }, 1.5)).toThrow(RangeError);
+  });
+
+  it('formats single and multi-strategy sweep reports as Markdown and JSON', () => {
+    const singleSweep = runSeedSweep({ seed: 42, opCount: 30, strategy: 'field-level-merge' }, 3);
+    const multiSweep = ALL_STRATEGIES.map((strategy) =>
+      runSeedSweep({ seed: 42, opCount: 30, strategy }, 3),
+    );
+
+    const singleMd = formatSweepMarkdown(singleSweep);
+    expect(singleMd).toContain('Monte Carlo Sweep');
+    expect(singleMd).toContain('`42..44`');
+    expect(singleMd).toContain('Mean Lost Updates');
+    expect(singleMd).toContain('Convergence Rate');
+
+    const multiMd = formatSweepMarkdown(multiSweep);
+    expect(multiMd).toContain('Monte Carlo Sweep Comparison');
+    expect(multiMd).toContain('`last-write-wins`');
+    expect(multiMd).toContain('`vector-clock-detect`');
+
+    expect(JSON.parse(formatSweepJson(singleSweep))).toEqual(singleSweep);
+    expect(JSON.parse(formatSweepJson(multiSweep))).toEqual(multiSweep);
   });
 });

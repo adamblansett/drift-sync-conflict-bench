@@ -3,12 +3,22 @@ import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
+  ALL_WORKLOAD_PRESETS,
+  getWorkloadPreset,
+  isWorkloadPresetName,
+  type WorkloadPresetName,
+} from './presets.js';
+import {
   ALL_STRATEGIES,
   compareStrategies,
   formatSimulationJson,
   formatSimulationMarkdown,
+  formatSweepJson,
+  formatSweepMarkdown,
   runConflictBenchmark,
+  runSeedSweep,
   type ConflictStrategy,
+  type SimulationConfig,
 } from './simulator.js';
 
 export interface CliIo {
@@ -22,7 +32,7 @@ type StrategyArg = ConflictStrategy | 'all';
 const CLI_VERSION = '0.1.0';
 
 const USAGE = `Usage:
-  drift-conflict-bench simulate [--seed 42] [--clients 4] [--ops 80] [--strategy field-level-merge|last-write-wins|hybrid-logical-clock|vector-clock-detect|all] [--skew-ms 5000] [--drop-rate 0.15] [--coalesce] [--format markdown|json]
+  drift-conflict-bench simulate [--preset ${ALL_WORKLOAD_PRESETS.join('|')}] [--seed 42] [--runs 1] [--clients 4] [--ops 80] [--strategy field-level-merge|last-write-wins|hybrid-logical-clock|vector-clock-detect|all] [--skew-ms 5000] [--drop-rate 0.15] [--coalesce] [--format markdown|json]
   drift-conflict-bench --help
   drift-conflict-bench --version`;
 
@@ -70,25 +80,22 @@ function parseUnitFloatArg(flag: string, raw: string): number {
 }
 
 interface ParsedSimulateOptions {
-  seed: number;
-  clientCount: number;
-  opCount: number;
+  preset?: WorkloadPresetName;
+  seed?: number;
+  runs: number;
+  clientCount?: number;
+  opCount?: number;
   strategy: StrategyArg;
-  maxClockSkewMs: number;
-  dropRate: number;
-  coalesce: boolean;
+  maxClockSkewMs?: number;
+  dropRate?: number;
+  coalesce?: boolean;
   format: OutputFormat;
 }
 
 function parseSimulateArgs(args: readonly string[]): ParsedSimulateOptions {
   const options: ParsedSimulateOptions = {
-    seed: 42,
-    clientCount: 4,
-    opCount: 80,
+    runs: 1,
     strategy: 'field-level-merge',
-    maxClockSkewMs: 5000,
-    dropRate: 0.15,
-    coalesce: false,
     format: 'markdown',
   };
 
@@ -117,8 +124,21 @@ function parseSimulateArgs(args: readonly string[]): ParsedSimulateOptions {
     };
 
     switch (flag) {
+      case '--preset': {
+        const val = consumeValue();
+        if (!isWorkloadPresetName(val)) {
+          throw new Error(
+            `Invalid value for --preset: "${val}" (expected one of: ${ALL_WORKLOAD_PRESETS.join(', ')}).`,
+          );
+        }
+        options.preset = val;
+        break;
+      }
       case '--seed':
         options.seed = parseFiniteIntegerArg('--seed', consumeValue());
+        break;
+      case '--runs':
+        options.runs = parseIntegerArg('--runs', consumeValue(), 1);
         break;
       case '--clients':
         options.clientCount = parseIntegerArg('--clients', consumeValue(), 1);
@@ -171,6 +191,34 @@ function parseSimulateArgs(args: readonly string[]): ParsedSimulateOptions {
   return options;
 }
 
+function buildSimulationBaseConfig(
+  options: ParsedSimulateOptions,
+): Omit<SimulationConfig, 'strategy'> {
+  const presetConfig = options.preset ? getWorkloadPreset(options.preset).config : {};
+  const baseConfig: Omit<SimulationConfig, 'strategy'> = { ...presetConfig };
+
+  if (options.seed !== undefined) {
+    baseConfig.seed = options.seed;
+  }
+  if (options.clientCount !== undefined) {
+    baseConfig.clientCount = options.clientCount;
+  }
+  if (options.opCount !== undefined) {
+    baseConfig.opCount = options.opCount;
+  }
+  if (options.maxClockSkewMs !== undefined) {
+    baseConfig.maxClockSkewMs = options.maxClockSkewMs;
+  }
+  if (options.dropRate !== undefined) {
+    baseConfig.dropRate = options.dropRate;
+  }
+  if (options.coalesce !== undefined) {
+    baseConfig.coalesce = options.coalesce;
+  }
+
+  return baseConfig;
+}
+
 /**
  * Executes the `drift-conflict-bench` CLI with the provided arguments and I/O streams.
  */
@@ -203,14 +251,23 @@ export async function runCli(
     return 2;
   }
 
-  const baseConfig = {
-    seed: options.seed,
-    clientCount: options.clientCount,
-    opCount: options.opCount,
-    maxClockSkewMs: options.maxClockSkewMs,
-    dropRate: options.dropRate,
-    coalesce: options.coalesce,
-  };
+  const baseConfig = buildSimulationBaseConfig(options);
+
+  if (options.runs > 1) {
+    const sweepResult =
+      options.strategy === 'all'
+        ? ALL_STRATEGIES.map((strategy) =>
+            runSeedSweep({ ...baseConfig, strategy }, options.runs),
+          )
+        : runSeedSweep({ ...baseConfig, strategy: options.strategy }, options.runs);
+
+    const rendered =
+      options.format === 'json'
+        ? formatSweepJson(sweepResult)
+        : formatSweepMarkdown(sweepResult);
+    io.stdout(`${rendered}\n`);
+    return 0;
+  }
 
   const result =
     options.strategy === 'all'
