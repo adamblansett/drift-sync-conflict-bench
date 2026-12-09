@@ -7,7 +7,7 @@
   "author": "Adam Blansett",
   "repository": {
     "type": "git",
-    "url": "https://github.com/adamblansett/drift-sync-conflict-bench.git"
+    "url": "git+https://github.com/adamblansett/drift-sync-conflict-bench.git"
   },
   "homepage": "https://github.com/adamblansett/drift-sync-conflict-bench#readme",
   "bugs": {
@@ -18,7 +18,7 @@
   },
   "sideEffects": false,
   "bin": {
-    "drift-conflict-bench": "./dist/cli.js"
+    "drift-conflict-bench": "dist/cli.js"
   },
   "exports": {
     ".": {
