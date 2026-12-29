@@ -1,6 +1,6 @@
 {
   "name": "@adamblansett/drift-sync-conflict-bench",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Zero-dependency deterministic offline-first sync fault injector and conflict-resolution benchmark (LWW, HLC, field-level merge, vector clocks) with CLI.",
   "type": "module",
   "license": "MIT",

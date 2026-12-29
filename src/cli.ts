@@ -29,7 +29,7 @@ export interface CliIo {
 type OutputFormat = 'markdown' | 'json';
 type StrategyArg = ConflictStrategy | 'all';
 
-const CLI_VERSION = '0.1.0';
+const CLI_VERSION = '0.2.0';
 
 const USAGE = `Usage:
   drift-conflict-bench simulate [--preset ${ALL_WORKLOAD_PRESETS.join('|')}] [--seed 42] [--runs 1] [--clients 4] [--ops 80] [--strategy field-level-merge|last-write-wins|hybrid-logical-clock|vector-clock-detect|all] [--skew-ms 5000] [--drop-rate 0.15] [--coalesce] [--format markdown|json]

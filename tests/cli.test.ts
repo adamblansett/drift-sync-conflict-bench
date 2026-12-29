@@ -27,7 +27,7 @@ describe('runCli', () => {
 
     const verBuf = createBufferIo();
     expect(await runCli(['--version'], verBuf.io)).toBe(0);
-    expect(verBuf.stdout().trim()).toBe('0.1.0');
+    expect(verBuf.stdout().trim()).toBe('0.2.0');
   });
 
   it('runs simulate --strategy all --format json and outputs 4 deterministic reports', async () => {
