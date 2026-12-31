@@ -2,6 +2,9 @@
 
 Zero-dependency deterministic offline-first sync fault injector and conflict-resolution benchmark (`last-write-wins`, `hybrid-logical-clock`, `field-level-merge`, `vector-clock-detect`) with a built-in CLI (`drift-conflict-bench`).
 
+> **Important Benchmark Disclaimer (Test Persistence & Conflicts Thoroughly):**
+> `drift-sync-conflict-bench` is a deterministic offline-first sync benchmark and fault injector provided **"as is"**, without warranty of any kind, under the MIT License. Benchmark results do not guarantee data consistency or production suitability; test conflict resolution and data persistence thoroughly in staging before production use.
+
 ## Features
 
 - **Zero runtime dependencies** (`dependencies: {}`, ESM + full `.d.ts` declarations, Node >= 20)
